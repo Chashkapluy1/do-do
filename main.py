@@ -55,10 +55,10 @@ STATE_COLORS: dict[TableState, tuple[int, int, int]] = {
     TableState.OCCUPIED: (0, 0, 220),
 }
 
-STATE_LABELS_RU: dict[TableState, str] = {
-    TableState.EMPTY:    "ПУСТО",
-    TableState.APPROACH: "ПОДХОД",
-    TableState.OCCUPIED: "ЗАНЯТО",
+STATE_LABELS: dict[TableState, str] = {
+    TableState.EMPTY:    "EMPTY",
+    TableState.APPROACH: "APPROACH",
+    TableState.OCCUPIED: "OCCUPIED",
 }
 
 PERSON_CLS_ID = 0  # COCO class: person
@@ -398,7 +398,7 @@ class OverlayRenderer:
         events_count: int,
     ) -> np.ndarray:
         color = STATE_COLORS[state]
-        label = STATE_LABELS_RU[state]
+        label = STATE_LABELS[state]
 
         x, y, w, h = roi
 
@@ -443,11 +443,11 @@ class OverlayRenderer:
         elapsed = frame_num / fps if fps > 0 else 0
         mins, secs = int(elapsed // 60), int(elapsed % 60)
         hud = [
-            f"Время: {mins:02d}:{secs:02d}",
-            f"Состояние: {label}",
-            f"Событий: {events_count}",
-            f"Людей в кадре: {len(detections)}",
-            f"Людей в зоне: {len(persons_in_roi)}",
+            f"Time: {mins:02d}:{secs:02d}",
+            f"State: {label}",
+            f"Events: {events_count}",
+            f"Persons: {len(detections)}",
+            f"In zone: {len(persons_in_roi)}",
         ]
         pad = 10
         for i, line in enumerate(hud):
@@ -460,9 +460,9 @@ class OverlayRenderer:
         # Легенда (правый нижний угол)
         fh, fw = frame.shape[:2]
         legend = [
-            (STATE_COLORS[TableState.EMPTY], "ПУСТО"),
-            (STATE_COLORS[TableState.APPROACH], "ПОДХОД"),
-            (STATE_COLORS[TableState.OCCUPIED], "ЗАНЯТО"),
+            (STATE_COLORS[TableState.EMPTY], "EMPTY"),
+            (STATE_COLORS[TableState.APPROACH], "APPROACH"),
+            (STATE_COLORS[TableState.OCCUPIED], "OCCUPIED"),
         ]
         for i, (lc, lt) in enumerate(legend):
             ly = fh - 20 - (len(legend) - 1 - i) * 24
@@ -663,7 +663,7 @@ class VideoProcessor:
                 log.info(
                     "[%5.1f%%] Кадр %d/%d | %s | %.0f fps | ETA: %.0f сек",
                     pct, frame_num, total,
-                    STATE_LABELS_RU.get(state, "?"), speed, eta,
+                    STATE_LABELS.get(state, "?"), speed, eta,
                 )
 
         cap.release()
