@@ -1,0 +1,68 @@
+================================================================
+  ОТЧЁТ: Система детекции уборки столиков
+================================================================
+Видеофайл        : видео 1.mp4
+Выходное видео   : output.mp4
+ROI (x,y,w,h)    : (1080, 400, 520, 380)
+Confidence YOLO  : 0.4
+
+── Журнал событий ─────────────────────────────────────────────
+ frame  timestamp_sec           event  track_ids  delay_after_empty_sec
+   839          41.95 PERSON_APPROACH       [38]                    NaN
+   879          43.95  TABLE_OCCUPIED       [37]                    NaN
+  1201          60.05     TABLE_EMPTY         []                    NaN
+  1468          73.40 PERSON_APPROACH       [43]                  13.35
+  1508          75.40  TABLE_OCCUPIED       [43]                    NaN
+  2104         105.20     TABLE_EMPTY         []                    NaN
+  2130         106.50 PERSON_APPROACH      [115]                   1.30
+  2170         108.50  TABLE_OCCUPIED         []                    NaN
+  3085         154.25     TABLE_EMPTY         []                    NaN
+  3117         155.85 PERSON_APPROACH      [115]                   1.60
+  3157         157.85  TABLE_OCCUPIED      [115]                    NaN
+  3254         162.70     TABLE_EMPTY         []                    NaN
+  3420         171.00 PERSON_APPROACH      [199]                   8.30
+  3460         173.00  TABLE_OCCUPIED      [199]                    NaN
+  3538         176.90     TABLE_EMPTY         []                    NaN
+  3746         187.30 PERSON_APPROACH      [199]                  10.40
+  3786         189.30  TABLE_OCCUPIED      [199]                    NaN
+  3853         192.65     TABLE_EMPTY         []                    NaN
+  3954         197.70 PERSON_APPROACH      [222]                   5.05
+  3994         199.70  TABLE_OCCUPIED [222, 230]                    NaN
+  4211         210.55     TABLE_EMPTY         []                    NaN
+  4622         231.10 PERSON_APPROACH      [244]                  20.55
+  4662         233.10  TABLE_OCCUPIED      [244]                    NaN
+  4995         249.75     TABLE_EMPTY         []                    NaN
+  5433         271.65 PERSON_APPROACH      [353]                  21.90
+  5473         273.65  TABLE_OCCUPIED      [353]                    NaN
+  6336         316.80     TABLE_EMPTY         []                    NaN
+  6443         322.15 PERSON_APPROACH      [466]                   5.35
+  6483         324.15  TABLE_OCCUPIED      [466]                    NaN
+  6646         332.30     TABLE_EMPTY         []                    NaN
+ 12438         621.90 PERSON_APPROACH      [648]                 289.60
+ 12478         623.90  TABLE_OCCUPIED         []                    NaN
+ 12551         627.55     TABLE_EMPTY         []                    NaN
+ 14196         709.80 PERSON_APPROACH      [890]                  82.25
+ 14236         711.80  TABLE_OCCUPIED      [890]                    NaN
+ 14548         727.40     TABLE_EMPTY         []                    NaN
+ 14574         728.70 PERSON_APPROACH      [944]                   1.30
+ 14614         730.70  TABLE_OCCUPIED         []                    NaN
+ 16238         811.90     TABLE_EMPTY         []                    NaN
+ 16282         814.10 PERSON_APPROACH      [983]                   2.20
+ 16322         816.10  TABLE_OCCUPIED      [983]                    NaN
+
+── Итоговая статистика ────────────────────────────────────────
+Всего событий               : 41
+Фиксаций 'стол пустой'      : 13
+Фиксаций 'стол занят'       : 14
+Фиксаций 'подход'           : 14
+Наблюдений с задержкой       : 13
+
+── Время между уходом и подходом (сек) ────────────────────────
+  Среднее (mean)   : 35.63
+  Медиана (median) : 8.30
+  Ст. откл. (std)  : 79.30
+  Минимум          : 1.30
+  Максимум         : 289.60
+  Q25              : 2.20
+  Q75              : 20.55
+================================================================
