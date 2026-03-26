@@ -18,6 +18,11 @@ env/
 # Сгенерированные файлы (обновляются при каждом запуске)
 output.mp4
 preview*.jpg
+roi_check.jpg
+frame_*.jpg
+
+# Вспомогательные утилиты разработки
+roi_helper.py
 
 # IDE
 .vscode/

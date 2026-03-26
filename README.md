@@ -1,182 +1,204 @@
-# Прототип системы детекции уборки столиков по видео
+# Table Cleaning Detection — Video Analytics Prototype
 
-**Стек:** Python 3.8+ · YOLOv8n (Ultralytics) · OpenCV · Pandas · BoT-SORT трекинг
+**Stack:** Python 3.8+ · YOLOv8n (Ultralytics) · OpenCV · Pandas · BoT-SORT tracking
 
 ---
 
-## Быстрый старт
+## Quick Start
 
 ```bash
-# 1. Установить зависимости
+# 1. Install dependencies
 pip install -r requirements.txt
 
-# 2. Запуск с интерактивным выбором ROI
+# 2. Run — all 4 tables (preset zones)
 python main.py --video "видео 1.mp4"
 
-# 3. Запуск с готовым ROI (без GUI)
-python main.py --video "видео 1.mp4" --roi 1080,400,520,380
+# 3. Run — single table via --roi
+python main.py --video "видео 1.mp4" --roi 540,190,380,270
 
-# 4. Все параметры
+# 4. All parameters
 python main.py --video "видео 1.mp4" \
     --output output.mp4 \
     --report report.txt \
-    --roi 1080,400,520,380 \
     --conf 0.40 \
     --no-save-frames
 ```
 
-### Параметры CLI
+### CLI Parameters
 
-| Параметр | По умолчанию | Описание |
+| Parameter | Default | Description |
 |---|---|---|
-| `--video` | *(обязательно)* | Путь к входному видео |
-| `--output` | `output.mp4` | Выходное видео с визуализацией |
-| `--report` | `report.txt` | Текстовый отчёт с аналитикой |
-| `--roi` | *(интерактивно)* | Зона столика: `x,y,w,h` |
-| `--conf` | `0.40` | Confidence-порог YOLOv8n (0–1) |
-| `--no-save-frames` | сохраняются | Отключить сохранение скриншотов |
+| `--video` | *(required)* | Input video path |
+| `--output` | `output.mp4` | Output video with visualization |
+| `--report` | `report.txt` | Text report with analytics |
+| `--roi` | *(all 4 tables)* | Single table zone: `x,y,w,h` |
+| `--conf` | `0.40` | YOLOv8n confidence threshold (0–1) |
+| `--no-save-frames` | saved | Disable screenshot saving |
 
 ---
 
-## Архитектура
+## Architecture
 
-Проект построен по принципу **Single Responsibility** — каждый класс отвечает за свою область:
+Built on the **Single Responsibility** principle — each class handles one concern:
 
 ```
 ┌─────────────────────────────────────────────────────────┐
 │                    VideoProcessor                        │
-│  (оркестратор: читает кадры → передаёт по цепочке)      │
+│  (orchestrator: reads frames → passes down the chain)   │
 ├───────────┬────────────────┬──────────────┬──────────────┤
 │ Person    │ TableState     │ Overlay      │ Report       │
-│ Detector  │ Tracker        │ Renderer     │ Generator    │
-│ (YOLOv8 + │ (автомат       │ (bbox, HUD,  │ (DataFrame,  │
-│ BoT-SORT) │  + debounce    │  легенда)    │  статистика) │
-│           │  + IoU)        │              │              │
+│ Detector  │ Tracker × N    │ Renderer     │ Generator    │
+│ (YOLOv8 + │ (FSM           │ (bbox, HUD,  │ (DataFrame,  │
+│ BoT-SORT) │  + debounce    │  legend for  │  statistics  │
+│           │  + IoU)        │  N tables)   │  per table)  │
 └───────────┴────────────────┴──────────────┴──────────────┘
 ```
 
-### Классы
+### Multi-table support
 
-- **PersonDetector** — обёртка над YOLOv8n с BoT-SORT трекингом. Каждому человеку присваивается уникальный `track_id`, что позволяет отличать «тот же человек вернулся» от «новый человек подошёл». При недоступности трекера — graceful fallback на обычную детекцию.
+The system simultaneously tracks **all 4 tables** in the frame. Each table has its own `TableStateTracker` (finite state machine), but person detection (YOLO) runs once per frame — results are shared across trackers by IoU match with their ROI.
 
-- **TableStateTracker** — конечный автомат состояний с:
-  - **IoU-фильтрацией** вместо наивного «центр bbox в ROI» (intersection-over-detection ≥ 25%)
-  - **Debounce** (10 кадров) для устранения ложных срабатываний
-  - **Фильтрацией шума** — кратковременное присутствие (< 3 сек) игнорируется
-  - **Трекингом ID людей** в зоне столика
+### Classes
 
-- **OverlayRenderer** — рисует полупрозрачную заливку ROI, bbox людей с track_id, HUD со статусом, легенду цветов.
+- **PersonDetector** — YOLOv8n wrapper with BoT-SORT tracking. Each person gets a unique `track_id`. Graceful fallback to plain detection if tracking fails.
 
-- **ReportGenerator** — строит DataFrame, вычисляет полную статистику (mean, median, std, min, max, Q25, Q75), генерирует текстовый отчёт.
+- **TableStateTracker** — per-table finite state machine with:
+  - **IoU filtering** instead of naive "center of bbox in ROI" (intersection-over-detection ≥ 25%, or lower-body check for seated persons)
+  - **Debounce** (10 frames) to eliminate false triggers
+  - **Noise filtering** — brief presence (< 3 sec) is ignored as a false positive
+  - **Person ID tracking** in the table zone
+
+- **OverlayRenderer** — draws semi-transparent ROI fill, person bboxes with track IDs, HUD status, state legend.
+
+- **ReportGenerator** — builds DataFrame and statistics per table + overall summary.
 
 ---
 
-## Логика детекции событий
+## Event Detection Logic
 
 ```
               ┌───────────┐
-     пусто    │   EMPTY   │ ◄──── исходное состояние
+     empty    │   EMPTY   │ ◄──── initial state
               └─────┬─────┘
-       появился     │
-       человек      │ (IoU с ROI ≥ порога, debounce 10 кадров)
+     person         │
+     detected       │ (IoU with ROI ≥ threshold, debounce 10 frames)
                     ▼
-              ┌───────────┐  APPROACH_DURATION (2 сек)
-              │ APPROACH  │ ────────────────────────────► ┌──────────┐
-              └───────────┘                               │ OCCUPIED │
-                                                          └────┬─────┘
-                                                  ушёл из │    ↑ фильтр: если
-                                                  зоны    ▼    │ < 3 сек →
-                                                  ┌───────────┐│ игнорируем
-                                                  │   EMPTY   │┘
-                                                  └───────────┘
+              ┌───────────┐  APPROACH_DURATION (2 sec)
+              │ APPROACH  │ ──────────────────────────► ┌──────────┐
+              └───────────┘                             │ OCCUPIED │
+                                                        └────┬─────┘
+                                               left ROI  │    ↑ filter: if
+                                                          ▼    │ < 3 sec →
+                                               ┌───────────┐  │ rollback
+                                               │   EMPTY   │──┘
+                                               └───────────┘
 ```
 
-**Критерий попадания в ROI:** Используется комбинация IoU (Intersection over Union) и IoD (Intersection over Detection area). Это надёжнее, чем проверка центра bbox — человек у края столика корректно детектируется.
+**ROI hit criterion:** Combination of IoU (Intersection over Union) and IoD (Intersection over Detection area). More robust than center-of-bbox check — correctly handles people at table edges and large seated persons (checks lower half of bbox separately).
 
-**Фильтрация проходящих мимо:** Если стол был «занят» менее 3 секунд — событие считается ложным срабатыванием и игнорируется.
-
----
-
-## Выбранное видео и столик
-
-- **Видео:** `видео 1.mp4` — камера наблюдения в зале ресторана (вид сверху-сбоку)
-- **Столик:** Центральный столик в кадре, ROI = `(1080, 400, 520, 380)`
-- **Камера:** Статическая, установлена под потолком с наклоном ~45°
+**Pass-through filtering:** If a table was "occupied" for less than 3 seconds — the event is treated as a false positive and rolled back retroactively.
 
 ---
 
-## Визуализация
+## Selected Video and Tables
 
-| Цвет рамки | Состояние | Описание |
+- **Video:** `видео 1.mp4` — restaurant hall security camera (top-down ~45° angle, 2560×1440)
+- **Camera:** Static, ceiling-mounted
+
+### Preset Zones (ROI)
+
+| Table | ROI (x,y,w,h) | Location |
 |---|---|---|
-| Зелёный + заливка | ПУСТО | Стол свободен |
-| Оранжевый + заливка | ПОДХОД | Человек только подошёл (≤ 2 сек) |
-| Красный + заливка | ЗАНЯТО | Устойчивое присутствие |
+| Table 1 | `540,190,380,270` | Upper left, near yellow partition |
+| Table 2 | `890,240,360,270` | Central white table |
+| Table 3 | `630,680,1080,700` | Large front table (foreground) |
+| Table 4 | `1550,150,400,300` | Upper right, near wall |
 
-Дополнительно:
-- Жёлтые тонкие рамки — все обнаруженные люди в кадре
-- Голубые толстые рамки — люди, попавшие в зону столика
-- `#ID` — уникальный идентификатор трекинга над каждым человеком
-- HUD (левый верхний угол): время, состояние, счётчик событий, количество людей
-- Легенда цветов (правый нижний угол)
+ROI positions were determined manually by examining the first frame. To adjust interactively, use:
+```bash
+python roi_helper.py --video "видео 1.mp4" --interactive
+```
 
 ---
 
-## Результат
+## Visualization
 
-После запуска генерируются:
+| ROI fill color | State | Description |
+|---|---|---|
+| Green | EMPTY | Table is free |
+| Orange | APPROACH | Person just arrived (≤ 2 sec) |
+| Red | OCCUPIED | Sustained presence |
 
-| Файл | Описание |
+Additionally:
+- Thin yellow borders — all detected persons in frame
+- Thick cyan borders — persons within any table zone
+- `#ID` — unique tracking ID above each person
+- HUD (top-left): elapsed time, person count, total events
+- State legend (bottom-right)
+- Each table labeled with its current state
+
+---
+
+## Results
+
+**Video:** `видео 1.mp4` (≈15 min, 18 066 frames @ 20 fps)
+
+### Per-table statistics — delay between table becoming empty and next person approaching
+
+| Table | Approaches | Mean delay | Median delay | Min | Max |
+|---|---|---|---|---|---|
+| Table 1 (near partition) | 10 | 64.7 sec | 10.1 sec | 0.8 sec | 229.6 sec |
+| Table 2 (central) | 1 | — | — | — | — |
+| Table 3 (large front) | 9 | **2.7 sec** | **1.4 sec** | 0.5 sec | 12.3 sec |
+| Table 4 (right wall) | 8 | 22.5 sec | 18.7 sec | 1.2 sec | 59.2 sec |
+
+**Overall (all tables, 24 observations):**
+- Mean: **31.7 sec**
+- Median: **8.2 sec**
+- Min: 0.50 sec · Max: 229.6 sec
+
+> Table 3 (large foreground table) is the most active with the fastest turnaround: median wait of just 1.4 sec. Table 4 (upper-right corner) has consistent moderate activity with a 22.5 sec mean. Table 1's high mean is driven by two long idle gaps (229 sec and 171 sec) between sittings. Table 2 had only one occupancy event in this recording.
+
+---
+
+## Problematic Frame Example
+
+![Problematic frame](problem_frame.jpg)
+
+**Problem illustrated:** Person is detected inside the table ROI (yellow bounding box visible), but table state remains `EMPTY` — the debounce window (10 frames, 0.5 sec) has not yet elapsed. This prevents spurious triggers from people passing by. **Solution:** debounce (10 frames) + minimum presence filter (< 3 sec = noise, rolled back retroactively).
+
+---
+
+## Output Files
+
+| File | Description |
 |---|---|
-| `output.mp4` | Видео с визуализацией (H.264, ~544 МБ после ffmpeg-сжатия) |
-| `report.txt` | Журнал событий + полная статистика задержек |
-| `problem_frame.jpg` | Скриншот проблемного кадра (перекрытия) |
-| `empty_frame.jpg` | Скриншот пустого стола |
-
-### Пример статистики из отчёта
-
-```
-── Время между уходом и подходом (сек) ────────────────────
-  Среднее (mean)   : 35.63
-  Медиана (median) : 8.30
-  Ст. откл. (std)  : 79.30
-  Минимум          : 1.30
-  Максимум         : 289.60
-  Q25              : 2.20
-  Q75              : 20.55
-```
-
-> Медиана (8.3 сек) значительно ниже среднего (35.6 сек), что указывает на несколько длительных периодов простоя стола (до ~5 минут), искажающих среднее. Медиана — более надёжная метрика для этого распределения. По 13 наблюдениям за 15-минутное видео.
+| `output.mp4` | Video with all-table visualization (H.264, ffmpeg-compressed) |
+| `report.txt` | Event log + statistics per table + overall summary |
+| `problem_frame.jpg` | Screenshot of a problematic frame (multiple overlapping persons) |
+| `empty_frame.jpg` | Screenshot of an empty table state |
 
 ---
 
-## Пример проблемного кадра
-
-![Проблемный кадр](problem_frame.jpg)
-
-**Проблема:** Проходящие мимо столика люди перекрывают зону ROI и могут вызывать ложные срабатывания. Решение — debounce (10 кадров) + фильтрация кратковременного присутствия (< 3 сек).
-
----
-
-## Структура проекта
+## Project Structure
 
 ```
 DODO/
-├── main.py              # Основной скрипт (OOP-архитектура)
-├── requirements.txt     # Зависимости
-├── README.md            # Документация
-├── .gitignore           # Исключения для Git
-├── yolov8n.pt           # Модель YOLOv8n (скачивается автоматически)
-├── видео 1.mp4          # Входное видео
-├── output.mp4           # Результат (генерируется)
-├── report.txt           # Отчёт (генерируется)
-├── problem_frame.jpg    # Проблемный кадр (генерируется)
-└── empty_frame.jpg      # Кадр пустого стола (генерируется)
+├── main.py              # Main script (multi-table, OOP)
+├── requirements.txt     # Python dependencies
+├── README.md            # This file
+├── .gitignore
+├── yolov8n.pt           # YOLOv8n model weights
+├── видео 1.mp4          # Input video
+├── output.mp4           # Generated output video
+├── report.txt           # Generated analytics report
+├── problem_frame.jpg    # Generated screenshot
+└── empty_frame.jpg      # Generated screenshot
 ```
 
 ---
 
-## Зависимости
+## Dependencies
 
 ```
 ultralytics>=8.0.0
@@ -186,4 +208,4 @@ numpy>=1.24.0
 lap>=0.5.12
 ```
 
-Установка: `pip install -r requirements.txt`
+Install: `pip install -r requirements.txt`

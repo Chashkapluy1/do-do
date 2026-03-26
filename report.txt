@@ -1,68 +1,171 @@
 ================================================================
-  ОТЧЁТ: Система детекции уборки столиков
+  ОТЧЁТ: Система детекции уборки столиков (мультистолик)
 ================================================================
 Видеофайл        : видео 1.mp4
 Выходное видео   : output.mp4
-ROI (x,y,w,h)    : (1080, 400, 520, 380)
+Кол-во столиков  : 4
 Confidence YOLO  : 0.4
 
-── Журнал событий ─────────────────────────────────────────────
+  Table 1 ROI: (540, 190, 380, 270)
+  Table 2 ROI: (890, 240, 360, 270)
+  Table 3 ROI: (630, 680, 1080, 700)
+  Table 4 ROI: (1550, 150, 400, 300)
+
+────────────────────────────────────────────────────────────────
+  Table 1
+────────────────────────────────────────────────────────────────
+
+ frame  timestamp_sec           event    track_ids  delay_after_empty_sec
+  1002          50.10 PERSON_APPROACH         [37]                    NaN
+  1042          52.10  TABLE_OCCUPIED         [37]                    NaN
+  1188          59.40     TABLE_EMPTY           []                    NaN
+  5779         288.95 PERSON_APPROACH        [397]                 229.55
+  5819         290.95  TABLE_OCCUPIED        [399]                    NaN
+  5957         297.85     TABLE_EMPTY           []                    NaN
+  9383         469.15 PERSON_APPROACH        [677]                 171.30
+  9423         471.15  TABLE_OCCUPIED        [677]                    NaN
+  9565         478.25     TABLE_EMPTY           []                    NaN
+  9584         479.20 PERSON_APPROACH   [677, 692]                   0.95
+  9624         481.20  TABLE_OCCUPIED        [677]                    NaN
+ 13113         655.65     TABLE_EMPTY           []                    NaN
+ 15818         790.90 PERSON_APPROACH       [1059]                 135.25
+ 15858         792.90  TABLE_OCCUPIED       [1059]                    NaN
+ 15941         797.05     TABLE_EMPTY           []                    NaN
+ 16099         804.95 PERSON_APPROACH       [1082]                   7.90
+ 16139         806.95  TABLE_OCCUPIED       [1087]                    NaN
+ 16346         817.30     TABLE_EMPTY           []                    NaN
+ 16548         827.40 PERSON_APPROACH       [1141]                  10.10
+ 16588         829.40  TABLE_OCCUPIED       [1141]                    NaN
+ 16663         833.15     TABLE_EMPTY           []                    NaN
+ 16678         833.90 PERSON_APPROACH       [1163]                   0.75
+ 16718         835.90  TABLE_OCCUPIED       [1141]                    NaN
+ 16810         840.50     TABLE_EMPTY           []                    NaN
+ 17159         857.95 PERSON_APPROACH       [1187]                  17.45
+ 17199         859.95  TABLE_OCCUPIED       [1187]                    NaN
+ 17421         871.05     TABLE_EMPTY           []                    NaN
+ 17605         880.25 PERSON_APPROACH [1217, 1214]                   9.20
+ 17645         882.25  TABLE_OCCUPIED       [1214]                    NaN
+ 17795         889.75     TABLE_EMPTY           []                    NaN
+
+Всего событий               : 30
+Фиксаций 'стол пустой'      : 10
+Фиксаций 'стол занят'       : 10
+Фиксаций 'подход'           : 10
+Наблюдений с задержкой       : 9
+
+  Среднее (mean)   : 64.72 сек
+  Медиана (median) : 10.10 сек
+  Ст. откл. (std)  : 88.88 сек
+  Минимум          : 0.75 сек
+  Максимум         : 229.55 сек
+
+────────────────────────────────────────────────────────────────
+  Table 2
+────────────────────────────────────────────────────────────────
+
+ frame  timestamp_sec           event track_ids delay_after_empty_sec
+   868          43.40 PERSON_APPROACH      [37]                  None
+   908          45.40  TABLE_OCCUPIED      [37]                  None
+  1221          61.05     TABLE_EMPTY        []                  None
+
+Всего событий               : 3
+Фиксаций 'стол пустой'      : 1
+Фиксаций 'стол занят'       : 1
+Фиксаций 'подход'           : 1
+Наблюдений с задержкой       : 0
+  (Недостаточно данных для расчёта задержки)
+
+────────────────────────────────────────────────────────────────
+  Table 3
+────────────────────────────────────────────────────────────────
+
  frame  timestamp_sec           event  track_ids  delay_after_empty_sec
-   839          41.95 PERSON_APPROACH       [38]                    NaN
-   879          43.95  TABLE_OCCUPIED       [37]                    NaN
-  1201          60.05     TABLE_EMPTY         []                    NaN
-  1468          73.40 PERSON_APPROACH       [43]                  13.35
-  1508          75.40  TABLE_OCCUPIED       [43]                    NaN
+    42           2.10 PERSON_APPROACH        [3]                    NaN
+    82           4.10  TABLE_OCCUPIED        [3]                    NaN
+   523          26.15     TABLE_EMPTY         []                    NaN
+   552          27.60 PERSON_APPROACH        [7]                   1.45
+   592          29.60  TABLE_OCCUPIED        [7]                    NaN
+   764          38.20     TABLE_EMPTY         []                    NaN
+   799          39.95 PERSON_APPROACH       [37]                   1.75
+   839          41.95  TABLE_OCCUPIED   [37, 38]                    NaN
   2104         105.20     TABLE_EMPTY         []                    NaN
-  2130         106.50 PERSON_APPROACH      [115]                   1.30
-  2170         108.50  TABLE_OCCUPIED         []                    NaN
-  3085         154.25     TABLE_EMPTY         []                    NaN
-  3117         155.85 PERSON_APPROACH      [115]                   1.60
-  3157         157.85  TABLE_OCCUPIED      [115]                    NaN
-  3254         162.70     TABLE_EMPTY         []                    NaN
-  3420         171.00 PERSON_APPROACH      [199]                   8.30
-  3460         173.00  TABLE_OCCUPIED      [199]                    NaN
-  3538         176.90     TABLE_EMPTY         []                    NaN
-  3746         187.30 PERSON_APPROACH      [199]                  10.40
-  3786         189.30  TABLE_OCCUPIED      [199]                    NaN
-  3853         192.65     TABLE_EMPTY         []                    NaN
-  3954         197.70 PERSON_APPROACH      [222]                   5.05
-  3994         199.70  TABLE_OCCUPIED [222, 230]                    NaN
-  4211         210.55     TABLE_EMPTY         []                    NaN
-  4622         231.10 PERSON_APPROACH      [244]                  20.55
-  4662         233.10  TABLE_OCCUPIED      [244]                    NaN
-  4995         249.75     TABLE_EMPTY         []                    NaN
-  5433         271.65 PERSON_APPROACH      [353]                  21.90
-  5473         273.65  TABLE_OCCUPIED      [353]                    NaN
-  6336         316.80     TABLE_EMPTY         []                    NaN
-  6443         322.15 PERSON_APPROACH      [466]                   5.35
-  6483         324.15  TABLE_OCCUPIED      [466]                    NaN
-  6646         332.30     TABLE_EMPTY         []                    NaN
- 12438         621.90 PERSON_APPROACH      [648]                 289.60
- 12478         623.90  TABLE_OCCUPIED         []                    NaN
- 12551         627.55     TABLE_EMPTY         []                    NaN
- 14196         709.80 PERSON_APPROACH      [890]                  82.25
- 14236         711.80  TABLE_OCCUPIED      [890]                    NaN
- 14548         727.40     TABLE_EMPTY         []                    NaN
- 14574         728.70 PERSON_APPROACH      [944]                   1.30
- 14614         730.70  TABLE_OCCUPIED         []                    NaN
- 16238         811.90     TABLE_EMPTY         []                    NaN
- 16282         814.10 PERSON_APPROACH      [983]                   2.20
- 16322         816.10  TABLE_OCCUPIED      [983]                    NaN
+  2114         105.70 PERSON_APPROACH      [123]                   0.50
+  2154         107.70  TABLE_OCCUPIED [123, 115]                    NaN
+  4491         224.55     TABLE_EMPTY         []                    NaN
+  4519         225.95 PERSON_APPROACH      [244]                   1.40
+  4559         227.95  TABLE_OCCUPIED [244, 262]                    NaN
+  6358         317.90     TABLE_EMPTY         []                    NaN
+  6377         318.85 PERSON_APPROACH      [456]                   0.95
+  6417         320.85  TABLE_OCCUPIED      [456]                    NaN
+  6722         336.10     TABLE_EMPTY         []                    NaN
+  6764         338.20 PERSON_APPROACH      [480]                   2.10
+  6804         340.20  TABLE_OCCUPIED      [481]                    NaN
+  8570         428.50     TABLE_EMPTY         []                    NaN
+  8588         429.40 PERSON_APPROACH      [602]                   0.90
+  8628         431.40  TABLE_OCCUPIED      [602]                    NaN
+ 14126         706.30     TABLE_EMPTY         []                    NaN
+ 14372         718.60 PERSON_APPROACH [917, 910]                  12.30
+ 14412         720.60  TABLE_OCCUPIED      [890]                    NaN
 
-── Итоговая статистика ────────────────────────────────────────
-Всего событий               : 41
-Фиксаций 'стол пустой'      : 13
-Фиксаций 'стол занят'       : 14
-Фиксаций 'подход'           : 14
-Наблюдений с задержкой       : 13
+Всего событий               : 26
+Фиксаций 'стол пустой'      : 8
+Фиксаций 'стол занят'       : 9
+Фиксаций 'подход'           : 9
+Наблюдений с задержкой       : 8
 
-── Время между уходом и подходом (сек) ────────────────────────
-  Среднее (mean)   : 35.63
-  Медиана (median) : 8.30
-  Ст. откл. (std)  : 79.30
-  Минимум          : 1.30
-  Максимум         : 289.60
-  Q25              : 2.20
-  Q75              : 20.55
+  Среднее (mean)   : 2.67 сек
+  Медиана (median) : 1.42 сек
+  Ст. откл. (std)  : 3.92 сек
+  Минимум          : 0.50 сек
+  Максимум         : 12.30 сек
+
+────────────────────────────────────────────────────────────────
+  Table 4
+────────────────────────────────────────────────────────────────
+
+ frame  timestamp_sec           event track_ids  delay_after_empty_sec
+ 13316         665.80 PERSON_APPROACH     [846]                    NaN
+ 13356         667.80  TABLE_OCCUPIED        []                    NaN
+ 13456         672.80     TABLE_EMPTY        []                    NaN
+ 14197         709.85 PERSON_APPROACH     [890]                  37.05
+ 14237         711.85  TABLE_OCCUPIED     [890]                    NaN
+ 14806         740.30     TABLE_EMPTY        []                    NaN
+ 14976         748.80 PERSON_APPROACH     [991]                   8.50
+ 15016         750.80  TABLE_OCCUPIED     [991]                    NaN
+ 15128         756.40     TABLE_EMPTY        []                    NaN
+ 15275         763.75 PERSON_APPROACH    [1000]                   7.35
+ 15315         765.75  TABLE_OCCUPIED        []                    NaN
+ 15410         770.50     TABLE_EMPTY        []                    NaN
+ 15434         771.70 PERSON_APPROACH    [1020]                   1.20
+ 15474         773.70  TABLE_OCCUPIED        []                    NaN
+ 15570         778.50     TABLE_EMPTY        []                    NaN
+ 15944         797.20 PERSON_APPROACH    [1020]                  18.70
+ 15984         799.20  TABLE_OCCUPIED        []                    NaN
+ 16130         806.50     TABLE_EMPTY        []                    NaN
+ 17314         865.70 PERSON_APPROACH    [1169]                  59.20
+ 17354         867.70  TABLE_OCCUPIED        []                    NaN
+ 17450         872.50     TABLE_EMPTY        []                    NaN
+ 17953         897.65 PERSON_APPROACH    [1229]                  25.15
+ 17993         899.65  TABLE_OCCUPIED    [1229]                    NaN
+
+Всего событий               : 23
+Фиксаций 'стол пустой'      : 7
+Фиксаций 'стол занят'       : 8
+Фиксаций 'подход'           : 8
+Наблюдений с задержкой       : 7
+
+  Среднее (mean)   : 22.45 сек
+  Медиана (median) : 18.70 сек
+  Ст. откл. (std)  : 20.25 сек
+  Минимум          : 1.20 сек
+  Максимум         : 59.20 сек
+
+================================================================
+  ОБЩАЯ СВОДКА ПО ВСЕМ СТОЛИКАМ
+================================================================
+  Наблюдений           : 24
+  Среднее (mean)       : 31.71 сек
+  Медиана (median)     : 8.20 сек
+  Минимум              : 0.50 сек
+  Максимум             : 229.55 сек
 ================================================================

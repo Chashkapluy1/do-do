@@ -1,16 +1,16 @@
 """
-main.py — Прототип системы детекции уборки столиков по видео .
+main.py — Прототип системы детекции уборки столиков по видео (мультистолик).
 
 Архитектура:
     - PersonDetector:     обёртка над YOLOv8 с трекингом (BoT-SORT)
-    - TableStateTracker:  конечный автомат состояний столика с debounce
-    - OverlayRenderer:    отрисовка bbox, HUD, легенды
-    - ReportGenerator:    аналитика (median, std, min/max) + текстовый отчёт
+    - TableStateTracker:  конечный автомат состояний столика с debounce (по одному на столик)
+    - OverlayRenderer:    отрисовка bbox, HUD, легенды для всех столиков
+    - ReportGenerator:    аналитика (median, std, min/max) + текстовый отчёт по каждому столику
     - VideoProcessor:     оркестратор пайплайна
 
 Использование:
-    python main.py --video "видео 1.mp4"
-    python main.py --video "видео 1.mp4" --roi 1080,400,520,380 --output result.mp4
+    python main.py --video "видео 1.mp4"                       # все 4 столика (пресет)
+    python main.py --video "видео 1.mp4" --roi 600,230,300,200  # один конкретный столик
 """
 
 from __future__ import annotations
@@ -62,6 +62,22 @@ STATE_LABELS: dict[TableState, str] = {
 }
 
 PERSON_CLS_ID = 0  # COCO class: person
+
+# Предустановленные зоны столиков для "видео 1.mp4" (2560x1440)
+PRESET_TABLES: dict[str, tuple[int, int, int, int]] = {
+    "Table 1": (540, 190, 380, 270),     # верхний левый у перегородки
+    "Table 2": (890, 240, 360, 270),      # центральный белый
+    "Table 3": (630, 680, 1080, 700),    # большой передний стол (расширен влево и вниз)
+    "Table 4": (1550, 150, 400, 300),    # правый верхний у стены
+}
+
+# Уникальные цвета для каждого столика (BGR)
+TABLE_COLORS: list[tuple[int, int, int]] = [
+    (0, 200, 0),      # зелёный
+    (255, 200, 0),     # голубой
+    (0, 0, 220),       # красный
+    (255, 0, 255),     # розовый
+]
 
 
 
@@ -137,26 +153,6 @@ def intersection_over_detection(det: Detection, roi: tuple[int, int, int, int]) 
     return inter_area / det.area if det.area > 0 else 0.0
 
 
-def select_roi(frame: np.ndarray, roi_str: Optional[str]) -> tuple[int, int, int, int]:
-    """Выбор ROI: из CLI-аргумента или интерактивно через cv2.selectROI."""
-    if roi_str:
-        try:
-            x, y, w, h = map(int, roi_str.split(","))
-            if w > 0 and h > 0:
-                log.info("ROI задан вручную: x=%d, y=%d, w=%d, h=%d", x, y, w, h)
-                return x, y, w, h
-        except ValueError:
-            log.warning("Некорректный формат --roi '%s'. Открываю окно выбора.", roi_str)
-
-    log.info("Выберите зону столика на кадре и нажмите ENTER/SPACE. Отмена — C.")
-    roi = cv2.selectROI("Выберите зону столика", frame, fromCenter=False, showCrosshair=True)
-    cv2.destroyWindow("Выберите зону столика")
-    x, y, w, h = roi
-    if w == 0 or h == 0:
-        log.error("ROI не выбран. Завершение.")
-        sys.exit(1)
-    log.info("ROI выбран: x=%d, y=%d, w=%d, h=%d", x, y, w, h)
-    return x, y, w, h
 
 
 
@@ -257,6 +253,12 @@ class TableStateTracker:
             iod = intersection_over_detection(d, self.roi)
             iou = iou_with_roi(d, self.roi)
             if iod >= self.intersection_threshold or iou >= self.iou_threshold:
+                result.append(d)
+                continue
+            # Сидящий крупный человек: его bbox большой и вверх уходит за ROI.
+            # Проверяем нижнюю половину bbox — если ≥30% попадает в ROI, считаем его за столом.
+            lower = Detection(d.x1, (d.y1 + d.y2) // 2, d.x2, d.y2, d.confidence, d.track_id)
+            if intersection_over_detection(lower, self.roi) >= 0.30:
                 result.append(d)
         return result
 
@@ -387,48 +389,27 @@ class OverlayRenderer:
     HUD_FONT = cv2.FONT_HERSHEY_SIMPLEX
 
     @staticmethod
-    def draw(
+    def draw_multi(
         frame: np.ndarray,
-        roi: tuple[int, int, int, int],
-        state: TableState,
+        tables: dict[str, tuple[tuple[int, int, int, int], TableState, list[Detection], int]],
         detections: list[Detection],
-        persons_in_roi: list[Detection],
         fps: float,
         frame_num: int,
-        events_count: int,
     ) -> np.ndarray:
-        color = STATE_COLORS[state]
-        label = STATE_LABELS[state]
+        """Рисует все столики на кадре.
 
-        x, y, w, h = roi
+        tables: {name: (roi, state, persons_in_roi, events_count)}
+        """
+        # Bbox всех людей (тонкие жёлтые)
+        all_in_roi: set[int] = set()
+        for _, (_, _, pir, _) in tables.items():
+            for d in pir:
+                all_in_roi.add(id(d))
 
-        # Полупрозрачная заливка ROI
-        overlay = frame.copy()
-        cv2.rectangle(overlay, (x, y), (x + w, y + h), color, -1)
-        cv2.addWeighted(overlay, 0.15, frame, 0.85, 0, frame)
-
-        # Рамка ROI
-        cv2.rectangle(frame, (x, y), (x + w, y + h), color, 3)
-
-        # Подпись состояния
-        font_scale = 0.8
-        text_sz, _ = cv2.getTextSize(label, OverlayRenderer.FONT, font_scale, 2)
-        tx, ty = x, max(y - 10, text_sz[1] + 6)
-        cv2.rectangle(
-            frame,
-            (tx - 2, ty - text_sz[1] - 6),
-            (tx + text_sz[0] + 6, ty + 6),
-            color, -1,
-        )
-        cv2.putText(frame, label, (tx + 2, ty), OverlayRenderer.FONT, font_scale,
-                     (255, 255, 255), 2, cv2.LINE_AA)
-
-        # Bbox всех людей (тонкие)
         for d in detections:
             det_color = (200, 200, 50)
             thickness = 1
-            # Если человек в ROI — выделяем ярче
-            if d in persons_in_roi:
+            if id(d) in all_in_roi:
                 det_color = (0, 255, 255)
                 thickness = 2
             cv2.rectangle(frame, (d.x1, d.y1), (d.x2, d.y2), det_color, thickness)
@@ -439,15 +420,44 @@ class OverlayRenderer:
                     OverlayRenderer.HUD_FONT, 0.45, det_color, 1, cv2.LINE_AA,
                 )
 
-        # HUD
+        # Каждый столик
+        for idx, (name, (roi, state, persons_in_roi, events_count)) in enumerate(tables.items()):
+            base_color = TABLE_COLORS[idx % len(TABLE_COLORS)]
+            state_color = STATE_COLORS[state]
+            x, y, w, h = roi
+
+            # Полупрозрачная заливка цветом состояния
+            overlay = frame.copy()
+            cv2.rectangle(overlay, (x, y), (x + w, y + h), state_color, -1)
+            cv2.addWeighted(overlay, 0.18, frame, 0.82, 0, frame)
+
+            # Рамка цветом состояния
+            cv2.rectangle(frame, (x, y), (x + w, y + h), state_color, 3)
+
+            # Подпись: "Table 1: EMPTY"
+            label = f"{name}: {STATE_LABELS[state]}"
+            font_scale = 0.65
+            text_sz, _ = cv2.getTextSize(label, OverlayRenderer.FONT, font_scale, 2)
+            tx, ty = x, max(y - 8, text_sz[1] + 4)
+            cv2.rectangle(
+                frame,
+                (tx - 2, ty - text_sz[1] - 4),
+                (tx + text_sz[0] + 6, ty + 4),
+                state_color, -1,
+            )
+            cv2.putText(frame, label, (tx + 2, ty), OverlayRenderer.FONT, font_scale,
+                         (255, 255, 255), 2, cv2.LINE_AA)
+
+        # HUD (левый верхний угол)
         elapsed = frame_num / fps if fps > 0 else 0
         mins, secs = int(elapsed // 60), int(elapsed % 60)
+        total_events = sum(ec for _, (_, _, _, ec) in tables.items())
+        total_in_zone = sum(len(pir) for _, (_, _, pir, _) in tables.items())
         hud = [
             f"Time: {mins:02d}:{secs:02d}",
-            f"State: {label}",
-            f"Events: {events_count}",
             f"Persons: {len(detections)}",
-            f"In zone: {len(persons_in_roi)}",
+            f"In zones: {total_in_zone}",
+            f"Events: {total_events}",
         ]
         pad = 10
         for i, line in enumerate(hud):
@@ -457,7 +467,7 @@ class OverlayRenderer:
             cv2.putText(frame, line, (pad, hy), OverlayRenderer.HUD_FONT, 0.55,
                          (255, 255, 255), 1, cv2.LINE_AA)
 
-        # Легенда (правый нижний угол)
+        # Легенда состояний (правый нижний угол)
         fh, fw = frame.shape[:2]
         legend = [
             (STATE_COLORS[TableState.EMPTY], "EMPTY"),
@@ -466,7 +476,7 @@ class OverlayRenderer:
         ]
         for i, (lc, lt) in enumerate(legend):
             ly = fh - 20 - (len(legend) - 1 - i) * 24
-            lx = fw - 140
+            lx = fw - 160
             cv2.rectangle(frame, (lx, ly - 12), (lx + 16, ly + 4), lc, -1)
             cv2.putText(frame, lt, (lx + 22, ly), OverlayRenderer.HUD_FONT, 0.5,
                          (255, 255, 255), 1, cv2.LINE_AA)
@@ -521,53 +531,79 @@ class ReportGenerator:
 
     @staticmethod
     def generate_report(
-        df: pd.DataFrame,
-        stats: dict,
+        all_tables_data: dict[str, tuple[pd.DataFrame, dict]],
         video_path: str,
         output_path: str,
-        roi: tuple[int, int, int, int],
+        tables_roi: dict[str, tuple[int, int, int, int]],
         conf: float,
         report_path: str,
     ) -> str:
         sep = "=" * 64
         lines = [
             sep,
-            "  ОТЧЁТ: Система детекции уборки столиков",
+            "  ОТЧЁТ: Система детекции уборки столиков (мультистолик)",
             sep,
             f"Видеофайл        : {video_path}",
             f"Выходное видео   : {output_path}",
-            f"ROI (x,y,w,h)    : {roi}",
+            f"Кол-во столиков  : {len(tables_roi)}",
             f"Confidence YOLO  : {conf}",
             "",
-            "── Журнал событий ─────────────────────────────────────────────",
-            df.to_string(index=False) if not df.empty else "(нет событий)",
-            "",
-            "── Итоговая статистика ────────────────────────────────────────",
-            f"Всего событий               : {stats['total_events']}",
-            f"Фиксаций 'стол пустой'      : {stats['empty_count']}",
-            f"Фиксаций 'стол занят'       : {stats['occupied_count']}",
-            f"Фиксаций 'подход'           : {stats['approach_count']}",
-            f"Наблюдений с задержкой       : {stats['delay_observations']}",
         ]
 
-        if "delay_mean" in stats:
+        for name, roi in tables_roi.items():
+            lines.append(f"  {name} ROI: {roi}")
+        lines.append("")
+
+        for name, (df, stats) in all_tables_data.items():
             lines += [
+                f"{'─' * 64}",
+                f"  {name}",
+                f"{'─' * 64}",
                 "",
-                "── Время между уходом и подходом (сек) ────────────────────────",
-                f"  Среднее (mean)   : {stats['delay_mean']:.2f}",
-                f"  Медиана (median) : {stats['delay_median']:.2f}",
-                f"  Ст. откл. (std)  : {stats['delay_std']:.2f}",
-                f"  Минимум          : {stats['delay_min']:.2f}",
-                f"  Максимум         : {stats['delay_max']:.2f}",
-                f"  Q25              : {stats['delay_q25']:.2f}",
-                f"  Q75              : {stats['delay_q75']:.2f}",
+                df.to_string(index=False) if not df.empty else "(нет событий)",
+                "",
+                f"Всего событий               : {stats['total_events']}",
+                f"Фиксаций 'стол пустой'      : {stats['empty_count']}",
+                f"Фиксаций 'стол занят'       : {stats['occupied_count']}",
+                f"Фиксаций 'подход'           : {stats['approach_count']}",
+                f"Наблюдений с задержкой       : {stats['delay_observations']}",
+            ]
+
+            if "delay_mean" in stats:
+                lines += [
+                    "",
+                    f"  Среднее (mean)   : {stats['delay_mean']:.2f} сек",
+                    f"  Медиана (median) : {stats['delay_median']:.2f} сек",
+                    f"  Ст. откл. (std)  : {stats['delay_std']:.2f} сек",
+                    f"  Минимум          : {stats['delay_min']:.2f} сек",
+                    f"  Максимум         : {stats['delay_max']:.2f} сек",
+                ]
+            else:
+                lines.append("  (Недостаточно данных для расчёта задержки)")
+            lines.append("")
+
+        # Общая сводка
+        all_delays = []
+        for _, (df, _) in all_tables_data.items():
+            approach = df[df["event"] == "PERSON_APPROACH"]
+            delays = approach["delay_after_empty_sec"].dropna().tolist()
+            all_delays.extend(delays)
+
+        lines += [sep, "  ОБЩАЯ СВОДКА ПО ВСЕМ СТОЛИКАМ", sep]
+        if all_delays:
+            s = pd.Series(all_delays)
+            lines += [
+                f"  Наблюдений           : {len(s)}",
+                f"  Среднее (mean)       : {s.mean():.2f} сек",
+                f"  Медиана (median)     : {s.median():.2f} сек",
+                f"  Минимум              : {s.min():.2f} сек",
+                f"  Максимум             : {s.max():.2f} сек",
             ]
         else:
-            lines.append("\n(Недостаточно данных для расчёта задержки)")
-
+            lines.append("  (Недостаточно данных)")
         lines.append(sep)
-        report_text = "\n".join(lines)
 
+        report_text = "\n".join(lines)
         Path(report_path).write_text(report_text, encoding="utf-8")
         log.info("Отчёт сохранён: %s", report_path)
         return report_text
@@ -584,6 +620,24 @@ class VideoProcessor:
         self.roi_str = args.roi
         self.conf = args.conf
         self.save_frames = args.save_frames
+
+    def _resolve_tables(self, first_frame: np.ndarray) -> dict[str, tuple[int, int, int, int]]:
+        """Определяет зоны столиков: из --roi (один), пресет или интерактивный выбор."""
+        if self.roi_str:
+            # Одиночный ROI через CLI
+            try:
+                x, y, w, h = map(int, self.roi_str.split(","))
+                if w > 0 and h > 0:
+                    log.info("ROI задан вручную: x=%d, y=%d, w=%d, h=%d", x, y, w, h)
+                    return {"Table 1": (x, y, w, h)}
+            except ValueError:
+                log.warning("Некорректный формат --roi '%s'. Использую пресеты.", self.roi_str)
+
+        # Используем предустановленные зоны
+        log.info("Используются предустановленные зоны столиков (%d шт.)", len(PRESET_TABLES))
+        for name, roi in PRESET_TABLES.items():
+            log.info("  %s: %s", name, roi)
+        return dict(PRESET_TABLES)
 
     def run(self) -> None:
         if not self.video_path.exists():
@@ -607,25 +661,28 @@ class VideoProcessor:
             log.error("Не удалось прочитать первый кадр.")
             sys.exit(1)
 
-        roi = select_roi(first_frame, self.roi_str)
+        tables_roi = self._resolve_tables(first_frame)
         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
-        # Видеозапись с выбором оптимального кодека
+        # Видеозапись
         out = self._create_writer(self.output_path, fps, frame_w, frame_h)
         if out is None or not out.isOpened():
             log.error("Не удалось создать VideoWriter для '%s'.", self.output_path)
             sys.exit(1)
 
-        # Компоненты
+        # Компоненты: один детектор, трекер на каждый столик
         detector = PersonDetector("yolov8n.pt", self.conf)
-        tracker = TableStateTracker(roi, fps)
+        trackers: dict[str, TableStateTracker] = {
+            name: TableStateTracker(roi, fps) for name, roi in tables_roi.items()
+        }
         renderer = OverlayRenderer()
 
         frame_num = 0
         t_start = time.monotonic()
         problem_frame_saved = False
+        empty_frame_saved = False
 
-        log.info("Обработка видео...")
+        log.info("Обработка видео (%d столиков)...", len(trackers))
 
         while True:
             ret, frame = cap.read()
@@ -633,26 +690,37 @@ class VideoProcessor:
                 break
             frame_num += 1
 
-            # Детекция
+            # Детекция (одна на кадр)
             detections = detector.detect(frame)
 
-            # Обновление автомата
-            state = tracker.update(frame_num, detections)
-            in_roi = tracker.persons_in_roi(detections)
+            # Обновление каждого столика
+            tables_draw: dict[str, tuple[tuple[int, int, int, int], TableState, list[Detection], int]] = {}
+            for name, tracker in trackers.items():
+                state = tracker.update(frame_num, detections)
+                in_roi = tracker.persons_in_roi(detections)
+                tables_draw[name] = (tables_roi[name], state, in_roi, len(tracker.events))
 
-            # Сохранение проблемного кадра (первое перекрытие: много людей рядом с ROI)
-            if self.save_frames and not problem_frame_saved:
-                if len(detections) >= 3 and state != TableState.EMPTY:
-                    cv2.imwrite("problem_frame.jpg", frame)
-                    problem_frame_saved = True
-                    log.info("Проблемный кадр сохранён: problem_frame.jpg (кадр %d)", frame_num)
-
-            # Визуализация
-            frame = renderer.draw(
-                frame, roi, state, detections, in_roi,
-                fps, frame_num, len(tracker.events),
-            )
+            # Визуализация всех столиков
+            frame = renderer.draw_multi(frame, tables_draw, detections, fps, frame_num)
             out.write(frame)
+
+            # Сохранение проблемного кадра: человек в зоне столика, но стол ещё EMPTY (дебаунс)
+            if self.save_frames and not problem_frame_saved and frame_num > 50:
+                for name, tracker in trackers.items():
+                    in_roi = tracker.persons_in_roi(detections)
+                    if in_roi and tracker.state == TableState.EMPTY:
+                        cv2.imwrite("problem_frame.jpg", frame)
+                        problem_frame_saved = True
+                        log.info("Проблемный кадр сохранён: problem_frame.jpg (кадр %d, %s)", frame_num, name)
+                        break
+
+            # Сохранение кадра с пустыми столиками (после оверлея, не нулевой кадр)
+            if self.save_frames and not empty_frame_saved and frame_num > 100:
+                all_empty = all(t.state == TableState.EMPTY for t in trackers.values())
+                if all_empty and len(detections) == 0:
+                    cv2.imwrite("empty_frame.jpg", frame)
+                    empty_frame_saved = True
+                    log.info("Кадр пустого стола сохранён: empty_frame.jpg (кадр %d)", frame_num)
 
             # Прогресс
             if frame_num % 500 == 0:
@@ -660,10 +728,12 @@ class VideoProcessor:
                 elapsed = time.monotonic() - t_start
                 speed = frame_num / elapsed if elapsed > 0 else 0
                 eta = (total - frame_num) / speed if speed > 0 else 0
+                states_str = " | ".join(
+                    f"{n}:{STATE_LABELS[t.state]}" for n, t in trackers.items()
+                )
                 log.info(
                     "[%5.1f%%] Кадр %d/%d | %s | %.0f fps | ETA: %.0f сек",
-                    pct, frame_num, total,
-                    STATE_LABELS.get(state, "?"), speed, eta,
+                    pct, frame_num, total, states_str, speed, eta,
                 )
 
         cap.release()
@@ -675,47 +745,35 @@ class VideoProcessor:
             frame_num, elapsed_total, frame_num / elapsed_total if elapsed_total > 0 else 0,
         )
 
-        # Пережатие через ffmpeg (H.264, адекватный размер)
+        # Пережатие через ffmpeg
         self._compress_with_ffmpeg(self.output_path, fps)
 
-        # Сохранение пустого кадра
-        if self.save_frames:
-            cap2 = cv2.VideoCapture(str(self.video_path))
-            if cap2.isOpened():
-                cap2.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                ret, f = cap2.read()
-                if ret:
-                    cv2.imwrite("empty_frame.jpg", f)
-                    log.info("Кадр пустого стола сохранён: empty_frame.jpg")
-                cap2.release()
-
-        # Аналитика
-        df = ReportGenerator.build_dataframe(tracker.events)
-        stats = ReportGenerator.compute_stats(df)
-
+        # Аналитика по каждому столику
+        all_tables_data: dict[str, tuple[pd.DataFrame, dict]] = {}
         log.info("─" * 50)
-        if df.empty:
-            log.warning("Событий не зафиксировано. Проверьте ROI и --conf.")
-            return
 
-        print(df.to_string(index=False))
-        print()
+        for name, tracker in trackers.items():
+            df = ReportGenerator.build_dataframe(tracker.events)
+            stats = ReportGenerator.compute_stats(df)
+            all_tables_data[name] = (df, stats)
 
-        if "delay_mean" in stats:
-            log.info(
-                "Среднее время ожидания : %.1f сек (%.2f мин)",
-                stats["delay_mean"], stats["delay_mean"] / 60,
-            )
-            log.info(
-                "Медиана                : %.1f сек", stats["delay_median"],
-            )
-            log.info("По %d наблюдениям", stats["delay_observations"])
+            log.info("── %s ──", name)
+            if not df.empty:
+                print(df.to_string(index=False))
+                if "delay_mean" in stats:
+                    log.info(
+                        "  Среднее: %.1f сек | Медиана: %.1f сек | Наблюдений: %d",
+                        stats["delay_mean"], stats["delay_median"], stats["delay_observations"],
+                    )
+            else:
+                log.info("  (нет событий)")
+            print()
 
         report = ReportGenerator.generate_report(
-            df, stats,
+            all_tables_data,
             video_path=str(self.video_path),
             output_path=self.output_path,
-            roi=roi,
+            tables_roi=tables_roi,
             conf=self.conf,
             report_path=self.report_path,
         )
