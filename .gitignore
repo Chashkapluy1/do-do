@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+venv/
+.venv/
+env/
+
+# YOLO модели
+*.pt
+
+# Видео (слишком большие для git)
+*.mp4
+
+# Сгенерированные файлы (обновляются при каждом запуске)
+output.mp4
+preview*.jpg
+roi_check.jpg
+frame_*.jpg
+
+# Вспомогательные утилиты разработки
+roi_helper.py
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
